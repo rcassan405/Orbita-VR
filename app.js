@@ -117,7 +117,7 @@ function showCloseup(i){
   closeupLabel.setAttribute('value',ascii(planets[i].name).toUpperCase()+' / VISTA DETALLADA');
 }
 function makeCloseup(){
-  closeup=entity(scene,'a-entity',{position:'0.92 3.65 7.0'});
+  closeup=entity(scene,'a-entity',{position:'1.05 4.65 7.0'});
   closeupLabel=entity(closeup,'a-text',{value:'',align:'center',color:'#c2b6f9',width:2.8,position:'0 1.48 0'});
   // The exhibit uses its own fill light so textures remain readable.
   const T=AFRAME.THREE, light=new T.PointLight(0xffe6c6,12,8,2);
@@ -171,7 +171,7 @@ async function init(){
   $('vr-btn').disabled=false;$('vr-btn').addEventListener('click',async()=>{try{if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr')){notify('Abre este planetario en el navegador de unas gafas compatibles con WebXR, mediante HTTPS.');return;}await scene.enterVR();}catch(e){notify('No se pudo iniciar VR. Comprueba los permisos del navegador y la conexión segura.');}});
   if(navigator.xr){try{if(await navigator.xr.isSessionSupported('immersive-vr')){$('xr-status').innerHTML='<i></i> VR DISPONIBLE';}}catch(e){}}
   scene.addEventListener('enter-vr',()=>{inVR=true;closeup.setAttribute('position','1.65 2.45 7.85');document.body.classList.add('is-vr');$('vr-panel').setAttribute('visible',true);$('camera').setAttribute('position','0 1.65 0');});
-  scene.addEventListener('exit-vr',()=>{inVR=false;closeup.setAttribute('position','0.92 3.65 7.0');document.body.classList.remove('is-vr');$('vr-panel').setAttribute('visible',false);$('camera').setAttribute('position','0 4.3 0');});
+  scene.addEventListener('exit-vr',()=>{inVR=false;closeup.setAttribute('position','1.05 4.65 7.0');document.body.classList.remove('is-vr');$('vr-panel').setAttribute('visible',false);$('camera').setAttribute('position','0 4.3 0');});
   $('loading').style.opacity=0;setTimeout(()=>$('loading').style.display='none',550);requestAnimationFrame(frame);
 }
 if(window.AFRAME){if(scene.hasLoaded)init();else scene.addEventListener('loaded',init,{once:true});}else{$('loading-note').textContent='No se ha podido cargar el motor 3D. Comprueba internet y vuelve a abrir la página.';}
