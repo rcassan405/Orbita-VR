@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#070b1c">
   <title>Órbita — Planetario VR</title>
   <meta name="description" content="Explora el sistema solar en un observatorio interactivo en 3D y realidad virtual.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
   <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 </head>
 <body>
@@ -15,9 +15,9 @@
     <a-scene embedded vr-mode-ui="enabled: false" cursor="rayOrigin: mouse" raycaster="objects: .pickable" renderer="antialias: true; colorManagement: true; sortObjects: true" background="color: #070a16" loading-screen="enabled: false">
       <a-entity id="stars"></a-entity>
       <a-entity id="solar-system" position="0 1.25 0"></a-entity>
-      <a-entity light="type: ambient; color: #b7c8ff; intensity: 0.55"></a-entity>
+      <a-entity light="type: ambient; color: #b7c8ff; intensity: 1.05"></a-entity>
       <a-entity position="0 1.25 0" light="type: point; color: #fff0cf; intensity: 4; distance: 45; decay: 0.5"></a-entity>
-      <a-entity light="type: directional; color: #c3d9ff; intensity: 1.2" position="4 8 10"></a-entity>
+      <a-entity light="type: directional; color: #c3d9ff; intensity: 2.2" position="4 8 10"></a-entity>
       <a-entity id="rig" position="0 0 12">
         <a-camera id="camera" position="0 4.3 0" rotation="-15 0 0" look-controls="pointerLockEnabled: false" wasd-controls="enabled: false"></a-camera>
         <a-entity laser-controls="hand: left" raycaster="objects: .pickable; far: 40; lineColor: #72cdfd" line="color: #72cdfd; opacity: 0.8"></a-entity>
@@ -41,10 +41,10 @@
   <section class="controls hud" aria-label="Controles del planetario">
     <div class="playback"><button id="pause" class="round" title="Pausar órbitas" aria-label="Pausar órbitas">Ⅱ</button><div class="speed"><div><span>Velocidad orbital</span><strong id="speed-value">1×</strong></div><input id="speed" type="range" min="0.25" max="4" step="0.25" value="1" aria-label="Velocidad orbital"></div><button id="reset" class="reset">Reiniciar vista</button></div>
     <nav id="planets" class="planets" aria-label="Planetas y Sol"></nav>
-    <p class="note">Simulación visual: tamaños, distancias y tiempos no están a escala.</p>
+    <p class="note">Simulación visual: tamaños, distancias y tiempos no están a escala. · Texturas: <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).</p>
   </section>
   <div id="message" role="status" class="message" hidden></div>
   <noscript>Activa JavaScript para explorar el planetario.</noscript>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
