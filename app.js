@@ -47,6 +47,105 @@ function texture(p,index){
 const textureFiles=['sun','mercury','venus','earth','mars','jupiter','saturn','uranus','neptune'];
 const globeAssets=[];
 let closeup, closeupLabel, closeupSpin;
+
+const desktopDock='1.05 4.65 7.0', vrDock='1.65 2.45 7.85';
+let closeupModel, closeupHint, held=null, manualInspect=false, blockPlanetClickUntil=0, mouseDrag=null;
+function dockCloseup(){
+  if(!closeup)return;
+  closeup.setAttribute('position',inVR?vrDock:desktopDock);
+  // A-Frame may skip equal attribute values; directly synchronize the transform too.
+  closeup.object3D.position.set(...(inVR?vrDock:desktopDock).split(' ').map(Number));
+  closeupModel.object3D.scale.setScalar(1);
+  closeupLabel.setAttribute('visible',true);closeupHint.setAttribute('visible',true);
+  closeupHint.setAttribute('value',inVR?'Apunta, manten el gatillo y gira la muneca':'Arrastra el planeta para girarlo');
+}
+function hitPlanet(hand){
+  const hits=hand.components.raycaster?.intersectedEls || [];
+  const first=hits.find(el=>el.classList.contains('pickable'));
+  if(!first)return null;
+  if(first===closeupModel)return selected;
+  if(first.dataset.planetIndex!==undefined)return Number(first.dataset.planetIndex);
+  return null; // A panel button in front takes priority.
+}
+function beginGrab(hand){
+  if(!inVR||held||!closeupModel)return;
+  const i=hitPlanet(hand);
+  if(i===null||!Number.isInteger(i)||i<0||i>=planets.length)return;
+  if(i!==selected)select(i);
+  const T=AFRAME.THREE;
+  const handQ=hand.object3D.getWorldQuaternion(new T.Quaternion());
+  const worldQ=closeupModel.object3D.getWorldQuaternion(new T.Quaternion());
+  const offset=handQ.clone().invert().multiply(worldQ);
+  held={hand,offset};
+  manualInspect=true;
+  closeupModel.object3D.scale.setScalar(i===6?.21:.28);
+  closeupLabel.setAttribute('visible',false);closeupHint.setAttribute('visible',false);
+  updateHeldPlanet();
+  const actuator=hand.components['tracked-controls']?.controller?.gamepad?.hapticActuators?.[0];
+  try{actuator?.pulse(.25,65)?.catch(()=>{});}catch(e){}
+}
+function updateHeldPlanet(){
+  if(!held)return;
+  const T=AFRAME.THREE, hand=held.hand.object3D;
+  const handQ=hand.getWorldQuaternion(new T.Quaternion());
+  const center=hand.getWorldPosition(new T.Vector3()).add(new T.Vector3(0,0,-.85).applyQuaternion(handQ));
+  const parent=closeup.object3D.parent;
+  closeup.object3D.position.copy(parent.worldToLocal(center));
+  const worldQ=handQ.clone().multiply(held.offset);
+  const parentQ=closeupModel.object3D.parent.getWorldQuaternion(new T.Quaternion());
+  closeupModel.object3D.quaternion.copy(parentQ.invert().multiply(worldQ));
+}
+function endGrab(hand){
+  if(!held||(hand&&held.hand!==hand))return;
+  held=null;
+  blockPlanetClickUntil=performance.now()+350;
+  dockCloseup();
+}
+function bindGrabControls(){
+  for(const hand of scene.querySelectorAll('[laser-controls]')){
+    hand.addEventListener('triggerdown',()=>beginGrab(hand));
+    hand.addEventListener('triggerup',()=>endGrab(hand));
+    hand.addEventListener('controllerdisconnected',()=>endGrab(hand));
+  }
+  window.addEventListener('blur',()=>endGrab());
+}
+function bindDesktopInspect(){
+  const canvas=scene.canvas;
+  if(!canvas)return;
+  const T=AFRAME.THREE, ray=new T.Raycaster(), point=new T.Vector2();
+  canvas.addEventListener('pointerdown',e=>{
+    if(inVR||e.button!==0||!closeupSpin||mouseDrag)return;
+    const rect=canvas.getBoundingClientRect();
+    point.set((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1);
+    ray.setFromCamera(point,scene.camera);
+    closeupModel.object3D.updateWorldMatrix(true,true);
+    if(!ray.intersectObject(closeupModel.object3D,true).length)return;
+    manualInspect=true;mouseDrag={id:e.pointerId,x:e.clientX,y:e.clientY};
+    $('camera').setAttribute('look-controls','enabled',false);
+    try{canvas.setPointerCapture(e.pointerId);}catch(err){}
+    e.preventDefault();e.stopPropagation();
+  },true);
+  canvas.addEventListener('pointermove',e=>{
+    if(!mouseDrag||e.pointerId!==mouseDrag.id)return;
+    const dx=e.clientX-mouseDrag.x,dy=e.clientY-mouseDrag.y;
+    mouseDrag.x=e.clientX;mouseDrag.y=e.clientY;
+    const obj=closeupModel.object3D;
+    const cameraQ=scene.camera.getWorldQuaternion(new T.Quaternion());
+    const parentQ=obj.parent.getWorldQuaternion(new T.Quaternion()).invert();
+    const up=new T.Vector3(0,1,0).applyQuaternion(cameraQ).applyQuaternion(parentQ);
+    const right=new T.Vector3(1,0,0).applyQuaternion(cameraQ).applyQuaternion(parentQ);
+    obj.quaternion.premultiply(new T.Quaternion().setFromAxisAngle(up,dx*.012))
+      .premultiply(new T.Quaternion().setFromAxisAngle(right,dy*.012)).normalize();
+    e.preventDefault();
+  });
+  const stop=e=>{
+    if(!mouseDrag||e.pointerId!==mouseDrag.id)return;
+    mouseDrag=null;$('camera').setAttribute('look-controls','enabled',true);
+    try{canvas.releasePointerCapture(e.pointerId);}catch(err){}
+  };
+  canvas.addEventListener('pointerup',stop);canvas.addEventListener('pointercancel',stop);canvas.addEventListener('lostpointercapture',stop);
+}
+
 function loadMap(file,onLoad){
   const T=AFRAME.THREE;
   return new T.TextureLoader().load('textures/'+file,onLoad,undefined,()=>console.warn('Textura no disponible:',file));
@@ -110,15 +209,19 @@ function globe(p,i,radius){
 function showCloseup(i){
   if(!closeup)return;
   const T=AFRAME.THREE;
-  const old=closeup.getObject3D('globe');
-  if(old){old.traverse(o=>{if(o.isMesh){o.geometry?.dispose();}});closeup.removeObject3D('globe');}
+  endGrab();manualInspect=false;closeupModel.object3D.quaternion.identity();
+  const old=closeupModel.getObject3D('mesh');
+  if(old){old.traverse(o=>{if(o.isMesh){o.geometry?.dispose();}});closeupModel.removeObject3D('mesh');}
   const view=globe(planets[i],i,i===6?.82:1.12);
-  closeup.setObject3D('globe',view.group);closeupSpin=view;
+  closeupModel.setObject3D('mesh',view.group);closeupSpin=view;
+  scene.querySelectorAll('[raycaster]').forEach(el=>el.components.raycaster?.refreshObjects());
   closeupLabel.setAttribute('value',ascii(planets[i].name).toUpperCase()+' / VISTA DETALLADA');
 }
 function makeCloseup(){
-  closeup=entity(scene,'a-entity',{position:'1.05 4.65 7.0'});
+  closeup=entity(scene,'a-entity',{position:desktopDock});
+  closeupModel=entity(closeup,'a-entity',{class:'pickable',id:'inspection-globe'});
   closeupLabel=entity(closeup,'a-text',{value:'',align:'center',color:'#c2b6f9',width:2.8,position:'0 1.48 0'});
+  closeupHint=entity(closeup,'a-text',{value:'Arrastra el planeta para girarlo',align:'center',color:'#b8c7e9',width:2.55,position:'0 -1.32 0'});
   // The exhibit uses its own fill light so textures remain readable.
   const T=AFRAME.THREE, light=new T.PointLight(0xffe6c6,12,8,2);
   light.position.set(-2.2,2.2,2.4);closeup.object3D.add(light);
@@ -136,10 +239,10 @@ function drawOrbit(p){
 function makePlanet(p,i){
   if(p.orbit)drawOrbit(p);
   const holder=entity(system,'a-entity',{});
-  const sphere=entity(holder,'a-entity',{class:'pickable'});
+  const sphere=entity(holder,'a-entity',{class:'pickable','data-planet-index':String(i)});
   const view=globe(p,i,p.radius);
   sphere.setObject3D('mesh',view.group);
-  sphere.addEventListener('click',()=>select(i));
+  sphere.addEventListener('click',()=>{if(inVR&&(held||performance.now()<blockPlanetClickUntil))return;select(i);});
   if(i===3){const moon=entity(holder,'a-sphere',{radius:.09,position:'.58 .13 .12',material:'color: #c4c5c6; roughness: 1'});moon.setAttribute('animation','property: position; to: -0.5 0.15 -0.3; dur: 7000; dir: alternate; loop: true; easing: easeInOutSine');}
   const label=entity(holder,'a-text',{value:ascii(p.name),align:'center',color:'#d3ddff',width:2.5,position:`0 ${p.radius+.20} 0`,rotation:'0 0 0',side:'double'});
   meshes.push({p,holder,sphere,label,view});
@@ -147,6 +250,7 @@ function makePlanet(p,i){
 }
 function updatePositions(){for(let i=0;i<meshes.length;i++){const {p,holder,view}=meshes[i],a=p.angle+elapsed*p.omega;holder.object3D.position.set(Math.cos(a)*p.orbit,0,Math.sin(a)*p.orbit);view.spin.rotation.y=elapsed*(i===0?.12:.35+i*.02);if(view.clouds)view.clouds.rotation.y=elapsed*.49;}}
 function select(i){
+  if(held)return;
   selected=i;showCloseup(i);const p=planets[i];$('planet-type').textContent=p.type;$('planet-name').textContent=p.name;$('planet-description').textContent=p.desc;$('diameter').textContent=p.diameter;$('period').textContent=p.period;$('distance').textContent=p.distance;$('fact').textContent=p.fact;$('planet-dot').style.background=p.color;$('planet-dot').style.boxShadow=`0 0 14px ${p.color}`;
   document.querySelectorAll('.planet-option').forEach((el,j)=>{el.classList.toggle('active',j===i);el.setAttribute('aria-pressed',j===i?'true':'false');});
   if(selectionRing){selectionRing.parentNode?.removeChild(selectionRing);selectionRing=null;}
@@ -164,14 +268,14 @@ function buildVRPanel(){
   const btn=(labelText,x,w,action)=>{const b=entity(panel,'a-plane',{class:'pickable',width:w,height:.32,color:'#574b85',position:`${x} -1.02 .03`,material:'shader: flat'});b.addEventListener('click',action);b.addEventListener('mouseenter',()=>b.setAttribute('color','#9d83eb'));b.addEventListener('mouseleave',()=>b.setAttribute('color','#574b85'));return entity(b,'a-text',{value:labelText,align:'center',color:'#fff',width:1.55,position:'0 0 .025'});};
   vrLabels.push(btn('PAUSAR',-1.18,.92,setRunning));btn('-',-.45,.36,()=>setSpeed(speed-.25));vrLabels.push(entity(panel,'a-text',{value:'1x',position:'-.05 -1.02 .05',align:'center',width:2,color:'#ffffff'}));btn('+',.36,.36,()=>setSpeed(speed+.25));btn('SIGUIENTE',1.08,.88,()=>select((selected+1)%planets.length));
 }
-function frame(t){if(!last)last=t;const dt=Math.min(.05,(t-last)/1000);last=t;if(running)elapsed+=dt*speed;updatePositions();if(closeupSpin){closeupSpin.spin.rotation.y=elapsed*.23;if(closeupSpin.clouds)closeupSpin.clouds.rotation.y=elapsed*.31;}requestAnimationFrame(frame);}
+function frame(t){if(!last)last=t;const dt=Math.min(.05,(t-last)/1000);last=t;if(running)elapsed+=dt*speed;updatePositions();if(closeupSpin&&!manualInspect){closeupSpin.spin.rotation.y=elapsed*.23;if(closeupSpin.clouds)closeupSpin.clouds.rotation.y=elapsed*.31;}updateHeldPlanet();requestAnimationFrame(frame);}
 async function init(){
-  makeStars();planets.forEach(makePlanet);makeCloseup();buildVRPanel();select(0);updatePositions();
+  makeStars();planets.forEach(makePlanet);makeCloseup();buildVRPanel();select(0);updatePositions();bindGrabControls();bindDesktopInspect();
   $('pause').addEventListener('click',setRunning);$('speed').addEventListener('input',e=>setSpeed(Number(e.target.value)));$('reset').addEventListener('click',reset);
   $('vr-btn').disabled=false;$('vr-btn').addEventListener('click',async()=>{try{if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr')){notify('Abre este planetario en el navegador de unas gafas compatibles con WebXR, mediante HTTPS.');return;}await scene.enterVR();}catch(e){notify('No se pudo iniciar VR. Comprueba los permisos del navegador y la conexión segura.');}});
   if(navigator.xr){try{if(await navigator.xr.isSessionSupported('immersive-vr')){$('xr-status').innerHTML='<i></i> VR DISPONIBLE';}}catch(e){}}
-  scene.addEventListener('enter-vr',()=>{inVR=true;closeup.setAttribute('position','1.65 2.45 7.85');document.body.classList.add('is-vr');$('vr-panel').setAttribute('visible',true);$('camera').setAttribute('position','0 1.65 0');});
-  scene.addEventListener('exit-vr',()=>{inVR=false;closeup.setAttribute('position','1.05 4.65 7.0');document.body.classList.remove('is-vr');$('vr-panel').setAttribute('visible',false);$('camera').setAttribute('position','0 4.3 0');});
+  scene.addEventListener('enter-vr',()=>{inVR=true;dockCloseup();document.body.classList.add('is-vr');$('vr-panel').setAttribute('visible',true);$('camera').setAttribute('position','0 1.65 0');});
+  scene.addEventListener('exit-vr',()=>{inVR=false;endGrab();dockCloseup();document.body.classList.remove('is-vr');$('vr-panel').setAttribute('visible',false);$('camera').setAttribute('position','0 4.3 0');});
   $('loading').style.opacity=0;setTimeout(()=>$('loading').style.display='none',550);requestAnimationFrame(frame);
 }
 if(window.AFRAME){if(scene.hasLoaded)init();else scene.addEventListener('loaded',init,{once:true});}else{$('loading-note').textContent='No se ha podido cargar el motor 3D. Comprueba internet y vuelve a abrir la página.';}
